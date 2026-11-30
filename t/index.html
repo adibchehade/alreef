@@ -1,2 +1,3 @@
-# Softserv Tools launcher - run in PowerShell:  irm alreef.es/t | iex
-irm https://raw.githubusercontent.com/adibchehade/alreef/main/apps/install.ps1 | iex
+# AppNest launcher (short link) - run in PowerShell:  irm alreef.es/t | iex
+$env:APPNEST_BASE = 'https://raw.githubusercontent.com/adibchehade/appnest/main'
+irm "$env:APPNEST_BASE/apps/gui.ps1" | iex

@@ -1,27 +1,29 @@
 <#
-    Softserv Tools - a small winget GUI to install, update and remove my usual apps.
+    AppNest - card-style GUI for the Windows Package Manager.
 
     Run from any PowerShell window:
-        irm alreef.es/tools | iex
+        irm https://adibchehade.github.io/appnest/t | iex
 
-    The app list lives in apps.json next to this script (edit it on GitHub to add apps).
+    The app list lives in apps/apps.json in this repository. On machines without
+    WPF (Server Core), it falls back to the text menu in apps/install.ps1.
 #>
 
 function Start-MyApps {
-    $RepoRaw   = 'https://raw.githubusercontent.com/adibchehade/alreef/main/apps'
-    $ScriptUrl = "$RepoRaw/install.ps1"
+    $Base      = if ($env:APPNEST_BASE) { $env:APPNEST_BASE.TrimEnd('/') } else { 'https://raw.githubusercontent.com/adibchehade/appnest/main' }
+    $RepoRaw   = "$Base/apps"
+    $ScriptUrl = "$RepoRaw/gui.ps1"
     $AppsUrl   = "$RepoRaw/apps.json"
 
     # ---------- Started from the local copy (shortcut)? Get the latest version first ----------
-    if ($PSCommandPath -and $PSCommandPath -like "$env:ProgramData\SoftservTools\*" -and -not $env:SST_FRESH) {
+    if ($PSCommandPath -and ($PSCommandPath -like "$env:ProgramData\AppNest\*" -or $PSCommandPath -like "$env:ProgramData\SoftservTools\*") -and -not $env:APPNEST_FRESH) {
         try {
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            $new = Join-Path $env:TEMP 'SoftservTools-latest.ps1'
+            $new = Join-Path $env:TEMP 'AppNest-latest.ps1'
             Invoke-WebRequest -Uri "$ScriptUrl`?t=$([DateTime]::Now.Ticks)" -OutFile $new -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
             $ok = (Get-Item $new).Length -gt 20000 -and (Select-String -Path $new -Pattern 'function Start-MyApps' -Quiet)
             if ($ok -and (Get-FileHash $new).Hash -ne (Get-FileHash $PSCommandPath).Hash) {
                 Copy-Item $new $PSCommandPath -Force
-                $env:SST_FRESH = '1'
+                $env:APPNEST_FRESH = '1'
                 & $PSCommandPath
                 return
             }
@@ -36,17 +38,23 @@ function Start-MyApps {
     if (-not ($isAdmin -and $isDesktop -and $isSta)) {
         $file = $PSCommandPath
         if (-not $file) {
-            $file = Join-Path $env:TEMP 'SoftservTools-install.ps1'
+            $file = Join-Path $env:TEMP 'AppNest-gui.ps1'
             try {
                 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
                 Invoke-WebRequest -Uri $ScriptUrl -OutFile $file -UseBasicParsing -ErrorAction Stop
-            } catch { Write-Host "Couldn't download Softserv Tools: $($_.Exception.Message)" -ForegroundColor Red; return }
+            } catch { Write-Host "Couldn't download AppNest: $($_.Exception.Message)" -ForegroundColor Red; return }
         }
         Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-STA', '-File', "`"$file`"")
         return
     }
 
-    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+    try { Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase -ErrorAction Stop }
+    catch {
+        Write-Host 'This Windows has no graphical framework (WPF); opening the AppNest text menu instead.' -ForegroundColor Yellow
+        $env:APPNEST_BASE = $Base
+        Invoke-RestMethod "$RepoRaw/install.ps1" | Invoke-Expression
+        return
+    }
 
     # ---------- Make sure winget exists (installs it automatically if missing) ----------
     function Find-Winget {
@@ -106,7 +114,7 @@ function Start-MyApps {
         $wingetExe = Find-Winget
     }
     if (-not $wingetExe) {
-        [Windows.MessageBox]::Show("winget could not be installed automatically.`n`nDownload App Installer from https://aka.ms/getwinget, open it, then run this again.", 'Softserv Tools') | Out-Null
+        [Windows.MessageBox]::Show("winget could not be installed automatically.`n`nDownload App Installer from https://aka.ms/getwinget, open it, then run this again.", 'AppNest') | Out-Null
         Start-Process 'https://aka.ms/getwinget'
         return
     }
@@ -138,7 +146,7 @@ function Start-MyApps {
     [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Softserv Tools" Width="1060" Height="940" MinWidth="760" MinHeight="600"
+        Title="AppNest" Width="1060" Height="940" MinWidth="760" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
   <Window.Resources>
@@ -261,7 +269,7 @@ function Start-MyApps {
                  ToolTip="Type to search apps across all categories (press Esc to clear)"/>
       </Border>
       <StackPanel VerticalAlignment="Center">
-        <TextBlock Text="Softserv Tools" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock Text="AppNest" FontSize="24" FontWeight="SemiBold"/>
         <TextBlock Text="Tick the apps, then choose an action. Installs come from winget or the vendor's signed installer."
                    Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
       </StackPanel>
@@ -333,10 +341,10 @@ function Start-MyApps {
                 <TextBlock Text="Classic RDP warning" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
-            <Button x:Name="BtnLiberNT" ToolTip="Wallpaper, dark mode, blue accent, clean taskbar, desktop icons">
+            <Button x:Name="BtnLiberNT" ToolTip="Adds an AppNest shortcut to the desktop and Start menu that opens it with admin rights, without a UAC prompt">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE771;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Margin="0,1,9,0" VerticalAlignment="Center"/>
-                <TextBlock Text="Apply LiberNT look" VerticalAlignment="Center"/>
+                <TextBlock Text="Desktop shortcut" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
             <Button x:Name="BtnEdge" Style="{StaticResource Danger}">
@@ -402,7 +410,7 @@ function Start-MyApps {
         graphite = New-Theme 'Graphite' @('#111317','#15181D','#23272F','#1B1E24','#2A2F38','#22262E','#1B1E24','#2E333D','#ECEEF2','#9AA3B2','#0077C3','#FFFFFF',
                                          '#3AA0E0','#6CBBEA','#0B0D10','#B8BFCA','#4A515E','#3A404B','#FF8A93',
                                          '#4ADE80','#153024','#FBBF24','#3A2E12','#9AA3B2','#23272F','#6CBBEA','#13293B')
-        navy     = New-Theme 'LiberNT navy' @('#08122B','#0C1A3A','#1A2D55','#11234B','#1A3260','#17306A','#11234B','#1E3566','#E6EEF8','#8FA3C4','#0077C3','#FFFFFF',
+        navy     = New-Theme 'Navy' @('#08122B','#0C1A3A','#1A2D55','#11234B','#1A3260','#17306A','#11234B','#1E3566','#E6EEF8','#8FA3C4','#0077C3','#FFFFFF',
                                          '#2A94D6','#60B4E8','#050C1E','#B4C3DA','#3D5A8C','#2A4373','#FF8A93',
                                          '#3DDC97','#14302A','#FFB547','#3A2D14','#8FA3C4','#16264A','#60B4E8','#0B2F66')
         teal     = New-Theme 'Midnight teal' @('#0B1416','#0F1B1D','#1C2E31','#132124','#1F3337','#18292D','#132124','#24393D','#E6F2F1','#94A9AC','#14B8A6','#042F2B',
@@ -412,7 +420,7 @@ function Start-MyApps {
                                          '#0067C0','#0A84E0','#FFFFFF','#39404A','#9AA1AB','#C5CAD1','#C42B1C',
                                          '#11703A','#DCF5E5','#8A5300','#FCEFD3','#5B6370','#ECEEF1','#0067C0','#E1EEFB')
     }
-    $themeReg = 'HKCU:\Software\SoftservTools'
+    $themeReg = 'HKCU:\Software\AppNest'
 
     function Get-AutoTheme {
         $light = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue).AppsUseLightTheme
@@ -465,9 +473,6 @@ function Start-MyApps {
         [void]$ThemePicker.Children.Add($sw)
     }
     $saved = (Get-ItemProperty $themeReg -ErrorAction SilentlyContinue).Theme
-    foreach ($oldKey in 'HKCU:\Software\SoftServeTools', 'HKCU:\Software\MyApps') {
-        if (-not $saved) { $saved = (Get-ItemProperty $oldKey -ErrorAction SilentlyContinue).Theme }
-    }
     Set-Theme $(if ($saved) { $saved } else { 'auto' })
 
     # ---------- Search state & handlers ----------
@@ -577,7 +582,8 @@ function Start-MyApps {
     [void]$AppPanel.Children.Add($detail)
 
     $glyphs = @{ 'Browsers' = 0xE774; 'Communication' = 0xE8BD; 'Network' = 0xE701; 'Security' = 0xEA18; 'Remote Desktop' = 0xE8AF; 'Antidetect Browsers' = 0xE716; 'Downloads' = 0xE896; 'Developer' = 0xE943; 'Streaming' = 0xE8B2; 'Utilities' = 0xE90F;
-                 'Runtimes' = 0xE7B8; 'Visual C++ Runtimes' = 0xEC7A }
+                 'Runtimes' = 0xE7B8; 'Visual C++ Runtimes' = 0xEC7A;
+                 'Development' = 0xE943; 'Media' = 0xE8D6; 'Productivity' = 0xE8A5; 'Gaming' = 0xE7FC; 'AI' = 0xE945 }
 
     function Set-TileLook($sec) {
         $active = [object]::ReferenceEquals($sec, $script:activeSec)
@@ -886,7 +892,7 @@ function Start-MyApps {
             Log "Looking up the latest $name release on GitHub ($repo)..."
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             try {
-                $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=15" -Headers @{ 'User-Agent' = 'SoftservTools' } -UseBasicParsing -ErrorAction Stop
+                $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=15" -Headers @{ 'User-Agent' = 'AppNest' } -UseBasicParsing -ErrorAction Stop
             } catch { Log "$($name): couldn't reach GitHub: $($_.Exception.Message)"; return $null }
             $asset = @($rels) | Where-Object { -not $_.draft } | ForEach-Object { $_.assets } | Where-Object { $_.name -match $pattern } | Select-Object -First 1
             if (-not $asset) { Log "$($name): no Windows download found in the latest releases."; return $null }
@@ -1054,13 +1060,25 @@ function Start-MyApps {
 
                 switch ($t.Action) {
 
+                    'migrate' {
+                        # Softserv Tools is now AppNest: remove its task, shortcuts and folder (the AppNest shortcut replaces them)
+                        foreach ($old in @(@('SoftservTools', 'Softserv Tools'), @('SoftServeTools', 'SoftServe Tools'), @('MyApps', 'My Apps'))) {
+                            Unregister-ScheduledTask -TaskName "$($old[0])-$env:USERNAME" -Confirm:$false -ErrorAction SilentlyContinue
+                            foreach ($folder in 'Programs', 'Desktop') {
+                                Remove-Item (Join-Path ([Environment]::GetFolderPath($folder)) "$($old[1]).lnk") -Force -ErrorAction SilentlyContinue
+                            }
+                            Remove-Item (Join-Path $env:ProgramData $old[0]) -Recurse -Force -ErrorAction SilentlyContinue
+                        }
+                        Log 'Softserv Tools is now AppNest: the old shortcut was replaced by "AppNest".'
+                    }
+
                     'shortcut' {
                         # Keep a local copy in a folder only admins can change, and a task that runs it with admin rights.
                         # No hidden window, no download-and-run in the task: just a normal script file.
                         try {
-                            $dir   = Join-Path $env:ProgramData 'SoftservTools'
+                            $dir   = Join-Path $env:ProgramData 'AppNest'
                             $local = Join-Path $dir 'install.ps1'
-                            $ico   = Join-Path $dir 'softserv.ico'
+                            $ico   = Join-Path $dir 'appnest.ico'
                             New-Item -ItemType Directory -Path $dir -Force | Out-Null
                             & icacls.exe $dir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
 
@@ -1072,10 +1090,10 @@ function Start-MyApps {
                                 Move-Item $tmp $local -Force
                             } else { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
 
-                            # The Softserv icon for the shortcuts
-                            try { Invoke-WebRequest -Uri "$($sync.RepoRaw)/softserv.ico" -OutFile $ico -UseBasicParsing -ErrorAction Stop } catch {}
+                            # The AppNest icon for the shortcuts
+                            try { Invoke-WebRequest -Uri "$($sync.RepoRaw)/appnest.ico" -OutFile $ico -UseBasicParsing -ErrorAction Stop } catch {}
 
-                            $tn  = "SoftservTools-$env:USERNAME"
+                            $tn  = "AppNest-$env:USERNAME"
                             $arg = "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Minimized -File `"$local`""
                             $act = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $arg
                             $pri = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
@@ -1083,30 +1101,22 @@ function Start-MyApps {
                             $old = Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue
                             $isNew = -not $old -or ($old.Actions[0].Arguments -ne $arg)
                             Register-ScheduledTask -TaskName $tn -Action $act -Principal $pri -Settings $set `
-                                -Description 'Opens Softserv Tools (from C:\ProgramData\SoftservTools) with admin rights' -Force -ErrorAction Stop | Out-Null
+                                -Description 'Opens AppNest (from C:\ProgramData\AppNest) with admin rights' -Force -ErrorAction Stop | Out-Null
 
-                            # Clean up the task, shortcuts and folder from older names (My Apps, SoftServe Tools)
-                            foreach ($oldName in @(@('MyApps', 'My Apps'), @('SoftServeTools', 'SoftServe Tools'))) {
-                                Unregister-ScheduledTask -TaskName "$($oldName[0])-$env:USERNAME" -Confirm:$false -ErrorAction SilentlyContinue
-                                foreach ($folder in 'Programs', 'Desktop') {
-                                    Remove-Item (Join-Path ([Environment]::GetFolderPath($folder)) "$($oldName[1]).lnk") -Force -ErrorAction SilentlyContinue
-                                }
-                                Remove-Item (Join-Path $env:ProgramData $oldName[0]) -Recurse -Force -ErrorAction SilentlyContinue
-                            }
 
                             $shell = New-Object -ComObject WScript.Shell
-                            foreach ($lp in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Softserv Tools.lnk'),
-                                              (Join-Path ([Environment]::GetFolderPath('Desktop'))  'Softserv Tools.lnk'))) {
+                            foreach ($lp in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'AppNest.lnk'),
+                                              (Join-Path ([Environment]::GetFolderPath('Desktop'))  'AppNest.lnk'))) {
                                 $l = $shell.CreateShortcut($lp)
                                 $l.TargetPath   = "$env:SystemRoot\System32\schtasks.exe"
                                 $l.Arguments    = "/run /tn `"$tn`""
                                 $l.IconLocation = if (Test-Path $ico) { "$ico,0" } else { "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe,0" }
                                 $l.WindowStyle  = 7
-                                $l.Description  = 'Softserv Tools installer'
+                                $l.Description  = 'AppNest installer'
                                 $l.Save()
                             }
-                            if ($isNew) { Log 'Shortcut ready: "Softserv Tools" on the desktop and in the Start menu (no UAC prompt).' }
-                        } catch { Log "Couldn't set up the Softserv Tools shortcut: $($_.Exception.Message)" }
+                            if ($isNew -or $t.Announce) { Log 'Shortcut ready: "AppNest" on the desktop and in the Start menu (no UAC prompt).' }
+                        } catch { Log "Couldn't set up the AppNest shortcut: $($_.Exception.Message)" }
                     }
 
                     'wingetcheck' {
@@ -1171,7 +1181,7 @@ function Start-MyApps {
                             $sync.Status[$t.Key] = Get-State $t; break
                         }
                         if ($t.Installer) { Install-Direct $t; $sync.Status[$t.Key] = Get-State $t; break }
-                        if (-not $t.Id) { Log "$($t.Name): this version of Softserv Tools doesn't know how to install it. Close and reopen Softserv Tools to get the latest version."; break }
+                        if (-not $t.Id) { Log "$($t.Name): this version of AppNest doesn't know how to install it. Close and reopen AppNest to get the latest version."; break }
                         Log "Installing $($t.Name)..."
                         $wa = @('install', '--id', $t.Id, '-e', '--source', 'winget', '--silent',
                                 '--accept-package-agreements', '--accept-source-agreements')
@@ -1199,7 +1209,7 @@ function Start-MyApps {
                             $sync.Status[$t.Key] = Get-State $t; break
                         }
                         if ($t.Installer) { Install-Direct $t; $sync.Status[$t.Key] = Get-State $t; break }
-                        if (-not $t.Id) { Log "$($t.Name): this version of Softserv Tools doesn't know how to update it. Close and reopen Softserv Tools to get the latest version."; break }
+                        if (-not $t.Id) { Log "$($t.Name): this version of AppNest doesn't know how to update it. Close and reopen AppNest to get the latest version."; break }
                         Log "Updating $($t.Name)..."
                         $wa = @('upgrade', '--id', $t.Id, '-e', '--source', 'winget', '--silent',
                                 '--accept-package-agreements', '--accept-source-agreements')
@@ -1224,7 +1234,7 @@ function Start-MyApps {
                         if ($t.Web)       { Uninstall-Web $t; $sync.Status[$t.Key] = Get-State $t; break }
                         if ($t.Portable)  { Uninstall-Portable $t; $sync.Status[$t.Key] = Get-State $t; break }
                         if ($t.Installer -or $t.Page) { Uninstall-Direct $t; $sync.Status[$t.Key] = Get-State $t; break }
-                        if (-not $t.Id) { Log "$($t.Name): this version of Softserv Tools doesn't know how to uninstall it. Close and reopen Softserv Tools to get the latest version."; break }
+                        if (-not $t.Id) { Log "$($t.Name): this version of AppNest doesn't know how to uninstall it. Close and reopen AppNest to get the latest version."; break }
                         Uninstall-Winget $t
                         $sync.Status[$t.Key] = Get-State $t
                     }
@@ -1259,27 +1269,12 @@ function Start-MyApps {
                         }
                     }
 
-                    'libernt' {
-                        try {
-                            $dir = Join-Path $env:TEMP 'libernt'
-                            New-Item -ItemType Directory -Path $dir -Force | Out-Null
-                            $f = Join-Path $dir 'libernt-look.ps1'
-                            Log 'Downloading the LiberNT look script...'
-                            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-                            Invoke-WebRequest -Uri "$($sync.RepoRaw)/libernt-look.ps1" -OutFile $f -UseBasicParsing -ErrorAction Stop
-                            Log 'Applying the LiberNT look (Explorer restarts once)...'
-                            $out = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $f 2>&1 | ForEach-Object { "$_" }
-                            $out | Where-Object { $_ } | Select-Object -Last 6 | ForEach-Object { Log "    $_" }
-                            if ($LASTEXITCODE -eq 0) { Log 'LiberNT look applied.' } else { Log "LiberNT script ended with code $LASTEXITCODE." }
-                        } catch { Log "LiberNT look failed: $($_.Exception.Message)" }
-                    }
-
                     'restore' {
                         Log 'Creating a restore point...'
                         try {
                             Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
                             $w = $null
-                            Checkpoint-Computer -Description 'Softserv Tools' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningVariable w -WarningAction SilentlyContinue
+                            Checkpoint-Computer -Description 'AppNest' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningVariable w -WarningAction SilentlyContinue
                             if ($w) { Log "Restore point: $w" } else { Log 'Restore point created.' }
                         } catch { Log "Restore point failed: $($_.Exception.Message)" }
                     }
@@ -1340,7 +1335,7 @@ function Start-MyApps {
     function Get-Selected { @($rows.Values | Where-Object { $_.Check.IsChecked } | ForEach-Object { $_.App }) }
     function Get-StatusTasks { @($apps | ForEach-Object { New-Task 'status' $_ }) }
     function Confirm-Action($text) {
-        [Windows.MessageBox]::Show($win, $text, 'Softserv Tools', 'YesNo', 'Question') -eq 'Yes'
+        [Windows.MessageBox]::Show($win, $text, 'AppNest', 'YesNo', 'Question') -eq 'Yes'
     }
 
     # ---------- UI refresh timer ----------
@@ -1434,11 +1429,7 @@ function Start-MyApps {
     $BtnRefreshTop.Add_Click({ Start-Status })
     $BtnScripts.Add_Click({ Start-Work @([pscustomobject]@{ Action = 'execpolicy' }) })
     $BtnRdp.Add_Click({ Start-Work @([pscustomobject]@{ Action = 'rdpwarn' }) })
-    $BtnLiberNT.Add_Click({
-        if (Confirm-Action "Apply the LiberNT look to this account?`n`nWallpaper, dark mode, blue accent, clean taskbar and desktop icons. Explorer restarts once.") {
-            Start-Work @([pscustomobject]@{ Action = 'libernt' })
-        }
-    })
+    $BtnLiberNT.Add_Click({ Start-Work @([pscustomobject]@{ Action = 'shortcut'; Announce = $true }) })
     # SearchBox: live filter on text change, Esc to clear
     $SearchBox.Add_TextChanged({
         $txt = $SearchBox.Text.Trim().ToLower()
@@ -1497,7 +1488,12 @@ function Start-MyApps {
     })
     $win.Add_Loaded({
         $LogBox.AppendText("Loaded $($apps.Count) apps. Checking what's installed...`r`n")
-        Start-Work @([pscustomobject]@{ Action = 'wingetcheck' }, [pscustomobject]@{ Action = 'shortcut' })
+        $startup = @([pscustomobject]@{ Action = 'wingetcheck' })
+        if (Get-ScheduledTask -TaskName "SoftservTools-$env:USERNAME" -ErrorAction SilentlyContinue) {
+            $startup += [pscustomobject]@{ Action = 'migrate' }, [pscustomobject]@{ Action = 'shortcut'; Announce = $true }
+        }
+        if (Get-ScheduledTask -TaskName "AppNest-$env:USERNAME" -ErrorAction SilentlyContinue) { $startup += [pscustomobject]@{ Action = 'shortcut' } }
+        Start-Work $startup
         Start-Status
     })
 
