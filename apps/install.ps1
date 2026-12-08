@@ -9,7 +9,7 @@
 #>
 
 function Start-MyApps {
-    $Base      = if ($env:APPNEST_BASE) { $env:APPNEST_BASE.TrimEnd('/') } else { 'https://raw.githubusercontent.com/adibchehade/appnest/main' }
+    $Base      = if ($env:APPNEST_BASE) { $env:APPNEST_BASE.TrimEnd('/') } else { 'https://raw.githubusercontent.com/veilonow/appnest/main' }
     $RepoRaw   = "$Base/apps"
     $ScriptUrl = "$RepoRaw/gui.ps1"
     $AppsUrl   = "$RepoRaw/apps.json"
